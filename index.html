@@ -4722,7 +4722,7 @@ return exports;
 const known={}, sample="## 注文の流れ\n\n#chatgpt-mermaid-demo{font-size:16px;}注文 → 決済 → 発送\n";
 const $=id=>document.getElementById(id), src=$('src'),dst=$('dst'),view=$('view');
 let mode='convert',version=0,timer,seq=0;
-const wrap=s=>'\n\n```mermaid\n'+s.trim()+'\n```\n\n';
+const wrap=s=>'```mermaid\n'+s.trim()+'\n```';
 const quote=s=>s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;').replace(/[\r\n]+/g,' ');
 const syntax=/^(?:flowchart|graph|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|journey|gantt|pie|quadrantChart|requirementDiagram|gitGraph|C4\w+|mindmap|timeline|zenuml|sankey-beta|xychart(?:-beta)?|block-beta|packet(?:-beta)?|architecture-beta|kanban|radar-beta|treemap-beta|ishikawa|venn-beta)\b/i;
 const selector=/\\?#(?:chatgpt-mermaid|mermaid-)[\w\\:-]*/i;
@@ -4747,11 +4747,13 @@ function cssEnd(s){
 }
 function clean(text,action){
  let hits=0,partial=0,removed=action==='remove',css=action==='css';
+ let gap='\u0000removed\u0000';
+ while(text.includes(gap))gap+='!';
  function labels(str){
   const val=str.trim();
   if(removed)return '';
   if(css)return str;
-  if(Object.hasOwn(known,val))return '\n\n'+known[val]+'\n\n';
+  if(Object.hasOwn(known,val))return known[val];
   if(syntax.test(val))return wrap(val);
   partial++;
   if(!val)return '';
@@ -4799,7 +4801,7 @@ function clean(text,action){
    const end=cssEnd(s.slice(m.index));if(!end)continue;
    let j=m.index+end,k=s.indexOf('\n',j);if(k<0)k=s.length;
    let next=s.slice(j,k).search(selector);if(next>=0)k=j+next;
-   hits++;out+=s.slice(last,m.index)+labels(s.slice(j,k));last=k;re.lastIndex=k;
+   hits++;out+=s.slice(last,m.index)+(labels(s.slice(j,k))||gap);last=k;re.lastIndex=k;
   }
   return out+s.slice(last);
  }
@@ -4822,9 +4824,29 @@ function clean(text,action){
    let t=document.createElement('template');t.innerHTML=raw;hits++;
    raw=removed?'':wrap(t.content.textContent);
   }
-  result+=raw;
+  result+=raw||gap;
  }
  result+=plain(text.slice(last));
+ if(result.includes(gap)){
+  const parts=result.split(gap);
+  result=parts.shift();
+  let left='';
+  for(const part of parts){
+   const trailing=result.match(/(?:[ \t]*\n)+[ \t]*$/)?.[0]||'';
+   if(trailing)result=result.slice(0,-trailing.length);
+   left+=trailing;
+   const leading=part.match(/^(?:[ \t]*\n)+/)?.[0]||'';
+   const body=part.slice(leading.length);
+   if(!body.trim()){if(part.split('\n').length>left.split('\n').length)left=part;continue}
+   if(result.trim()){
+    const n=Math.max(left.split('\n').length,leading.split('\n').length)-1;
+    result+='\n'.repeat(Math.min(n,2));
+   }else result='';
+   result+=body;
+   left='';
+  }
+  if(!result.trim())result='';
+ }
  return {result,hits,partial};
 }
 mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'neutral',suppressErrorRendering:true,flowchart:{htmlLabels:false}});
