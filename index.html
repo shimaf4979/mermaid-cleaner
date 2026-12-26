@@ -4903,9 +4903,10 @@ function clean(text,action){
   result+=plain(text.slice(last,m.index));last=m.index+m[0].length;
   let raw=m[0];
   if(m[2]){
-   if(/^merma?i?d\b/i.test(m[3].trim())||(/^(?:text|plaintext)?$/i.test(m[3].trim())&&syntax.test(m[4].trim()))){
+   const body=m[4].trim().replace(/^mermaid[ \t]*\n\s*/i,'');
+   if(/^merma?i?d\b/i.test(m[3].trim())||(/^(?:text|plaintext)?$/i.test(m[3].trim())&&syntax.test(body))){
     if(selector.test(m[4])&&/\{/.test(m[4]))raw=plain(m[4]);
-    else {hits++;raw=removed?'':wrap(m[4])}
+    else {hits++;raw=removed?'':wrap(body)}
    }else if(/^(css|html|svg)?$/i.test(m[3].trim())&&selector.test(m[4]))raw=/<svg\b/i.test(m[4])?svg(m[4]):plain(m[4]);
   }else if(/^<svg/i.test(raw))raw=svg(raw);
   else if(/^<style/i.test(raw)){if(selector.test(raw)){hits++;raw=''}}

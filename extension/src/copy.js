@@ -65,7 +65,9 @@ function selectionCopy(e){
  if(mode==='off'||!chrome.runtime?.id||!e.isTrusted||!e.clipboardData||document.activeElement?.matches('textarea,input,[contenteditable=true]'))return;
  const sel=getSelection();if(!sel?.rangeCount||sel.isCollapsed)return;
  const box=document.createElement('div');box.append(sel.getRangeAt(0).cloneContents());
- const result=markdownCopy(box);if(!result?.result)return;
+ const selected=sel.toString().trim();
+ const result=markdownCopy(box)||(mode==='convert'&&syntax.test(selected)&&sel.anchorNode?.parentElement?.closest('pre,code')?clean(selected,mode):null);
+ if(!result?.result)return;
  e.clipboardData.setData('text/plain',result.result);
  e.preventDefault();e.stopImmediatePropagation();notifyCopy(result);
 }
@@ -201,9 +203,17 @@ window.addEventListener('click',e=>{
  active=null;job=null;
  if(mode==='off'||!chrome.runtime?.id)return;
  const btn=e.composedPath().find(x=>x.matches?.('button,[role="button"]'));
- if(!btn||!e.isTrusted||btn.closest('pre'))return;
+ if(!btn)return;
  const label=['data-testid','aria-label','title','data-state','data-action'].map(k=>btn.getAttribute(k)||'').join(' ')+' '+(btn.textContent||'').slice(0,40);
- if(/copy.code|コードをコピー|copy.link|リンクをコピー/i.test(label))return;
+ if(/copy.link|リンクをコピー/i.test(label))return;
+ if(/copy.code|コードをコピー|コードとしてコピー|copy as code/i.test(label)||(btn.closest('pre')&&/copy|コピー/i.test(label))){
+  if(mode==='convert'){
+   active={code:true,time:performance.now()};
+   document.dispatchEvent(new Event('mc-ready-v1'));
+  }
+  return;
+ }
+ if(btn.closest('pre'))return;
  if(!/copy|コピー/i.test(label)&&!btn.closest('article,[data-turn],[data-testid^=conversation-turn]'))return;
 
  if(/copy-turn-action-button|コピーする|\bCopy\b/i.test(label)&&!btn.closest('[data-message-author-role="user"],[data-turn="user"]')){
@@ -237,6 +247,7 @@ window.addEventListener('click',e=>{
 },true);
 function convertedCopy(text){
  if(mode==='off'||!chrome.runtime?.id)return;
+ if(active?.code&&performance.now()-active.time<3500&&!syntax.test(text.trim())&&!/^\s*(?:`{3,}|~{3,})/m.test(text))return;
  const candidate=clean(text,mode);
  if(active?.root&&mode==='convert'&&(candidate.partial||candidate.estimated||candidate.hits<active.expected)){
   try{
@@ -260,15 +271,16 @@ document.addEventListener('mc-outgoing-v1',e=>{
  if(expected&&result){
   const count=(result.result.match(/^`{3}mermaid/gmi)||[]).length;
   result.partial=Math.max(result.partial,expected-count);
-  if(result.result===e.detail)notifyCopy(result);
  }
- if(!result||result.result===e.detail)return;
+ // A rich paste target can discard the language tag even when the plain text
+ // is already correct. Signal the bridge to keep only Markdown in that case.
+ if(!result||(result.result===e.detail&&!/^[ \t]*`{3}mermaid[ \t]*$/mi.test(result.result)))return;
  document.dispatchEvent(new CustomEvent('mc-result-v1',{detail:result.result}));
  notifyCopy(result);
 });
 window.addEventListener('copy',e=>{
  if(!e.isTrusted||!e.clipboardData||mode==='off')return;
  const text=e.clipboardData.getData('text/plain');if(!text)return;
- const x=convertedCopy(text);if(!x||x.result===text)return;
+ const x=convertedCopy(text);if(!x||x.result===text&&!e.clipboardData.types.includes('text/html'))return;
  e.clipboardData.clearData();e.clipboardData.setData('text/plain',x.result);e.preventDefault();notifyCopy(x);
 },false);
