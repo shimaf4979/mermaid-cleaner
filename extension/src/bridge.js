@@ -1,7 +1,8 @@
 // Intercept only a ChatGPT copy action, without accessing clipboard contents.
 (()=>{
  const api=navigator.clipboard;
- if(!api)return;
+ if(!api||window.__mermaidCopyBridgeV131)return;
+ window.__mermaidCopyBridgeV131=true;
  let until=0;
  document.addEventListener('mc-ready-v1',()=>{until=performance.now()+3500});
  function convert(text){

@@ -1203,6 +1203,11 @@ function fromHTML(html){
  const box=document.createElement('div');box.append(t.content);return td.turndown(box);
 }
 // Runs in an isolated world. Only the user's outgoing copy is processed.
+try{if(globalThis.__mcRuntime?.id===chrome.runtime.id)return}catch{}
+globalThis.__mcRuntime=chrome.runtime;
+chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+ if(msg==='mc-check')reply(chrome.runtime.getManifest().version);
+});
 const diagramSelector='svg[id*="mermaid"],svg[aria-roledescription="sequence"],svg[aria-roledescription^="flowchart"],svg:has(.flowchart-link),svg:has(.messageText),svg:has(.nodeLabel),[data-mermaid],[data-mermaid-source],pre.mermaid,code.language-mermaid,div.mermaid';
 function sourceOf(el){
  for(const name of ['data-mermaid-source','data-mermaid','data-source','data-code']){
@@ -1256,7 +1261,7 @@ function markdownCopy(box){
 }
 function notifyCopy(x){
  const el=document.createElement('div');el.setAttribute('role','status');
- el.textContent=mode==='remove'?'図を除いてコピーしました':x.partial?'元コードを取得できない図が'+x.partial+'件あります':x.estimated?'Mermaid に変換しました（接続を推定）':'Mermaid '+(x.result.match(/^`{3}mermaid/gmi)||[]).length+'図をコピーしました';
+ el.textContent=x.error?x.error:mode==='remove'?'図を除いてコピーしました':x.partial?'元コードを取得できない図が'+x.partial+'件あります':x.estimated?'Mermaid に変換しました（接続を推定）':'Mermaid '+(x.result.match(/^`{3}mermaid/gmi)||[]).length+'図をコピーしました';
  el.style.cssText='position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:#123d38;color:white;z-index:2147483647;border-radius:10px;padding:10px 16px;font:14px system-ui;pointer-events:none';
  document.body.append(el);setTimeout(()=>el.remove(),1750);
 }
@@ -1340,6 +1345,21 @@ async function reveal(host,restore){
  restore.push(host);
  return true;
 }
+// A page may ignore synthetic clicks. Keep a DOM copy ready for that case.
+function fallbackAnswer(root){
+ const copy=root.cloneNode(true);
+ copy.querySelectorAll('.turn-action-controls').forEach(el=>el.remove());
+ for(const code of copy.querySelectorAll('code')){
+  if(!syntax.test(code.textContent.trim()))continue;
+  const panel=code.parentElement?.parentElement;
+  if(panel?.querySelector('button[aria-label="プレビュー"],button[aria-label="Preview" i]')){
+   const pre=document.createElement('pre');
+   pre.className='mermaid';pre.textContent=code.textContent;
+   panel.replaceWith(pre);
+  }else code.classList.add('language-mermaid');
+ }
+ return markdownCopy(copy);
+}
 let job, replay;
 async function copySource(btn,root,hosts,token){
  const restore=[],positions=[];
@@ -1353,14 +1373,23 @@ async function copySource(btn,root,hosts,token){
    status.textContent='Mermaid の元コードを取得中 '+restore.length+' / '+hosts.length;
    try{await reveal(host,restore)}catch{}
   }
-  if(job!==token||!btn.isConnected)return;
+  if(job!==token||!root.isConnected)return;
   // With the source panels open, ChatGPT serializes its original Markdown, including tables.
-  active={time:performance.now(),expected:hosts.length};
+  const ticket=active={time:performance.now(),expected:hosts.length,root};
   document.dispatchEvent(new Event('mc-ready-v1'));
   replay=btn;
-  btn.click();
+  if(btn.isConnected)btn.click();
   replay=null;
-  await new Promise(resolve=>setTimeout(resolve,150));
+  await new Promise(resolve=>setTimeout(resolve,350));
+  if(job===token&&active===ticket){
+   active=null;
+   try{
+    const out=fallbackAnswer(root);
+    if(!out?.result)throw Error();
+    await navigator.clipboard.writeText(out.result);
+    notifyCopy(out);
+   }catch{notifyCopy({error:'コピーできませんでした。回答を選択してコピーしてください'})}
+  }
  }finally{
   replay=null;status.remove();
   for(const host of restore.reverse()){
@@ -1413,6 +1442,12 @@ window.addEventListener('click',e=>{
 function convertedCopy(text){
  if(mode==='off'||!chrome.runtime?.id)return;
  const candidate=clean(text,mode);
+ if(active?.root&&mode==='convert'&&(candidate.partial||candidate.estimated||candidate.hits<active.expected)){
+  try{
+   const fallback=fallbackAnswer(active.root);
+   if(fallback&&!fallback.partial&&!fallback.estimated&&(fallback.result.match(/^`{3}mermaid/gmi)||[]).length>=active.expected)return fallback;
+  }catch{}
+ }
  if(candidate.hits&&(!candidate.partial||mode==='remove'))return candidate;
  if(active&&performance.now()-active.time<3500&&active.box){
   try{
@@ -1425,7 +1460,7 @@ function convertedCopy(text){
 document.addEventListener('mc-outgoing-v1',e=>{
  if(typeof e.detail!=='string')return;
  const expected=active?.expected;
- const result=convertedCopy(e.detail);active=null;
+ const result=convertedCopy(e.detail);if(result||!expected)active=null;
  if(expected&&result){
   const count=(result.result.match(/^`{3}mermaid/gmi)||[]).length;
   result.partial=Math.max(result.partial,expected-count);
