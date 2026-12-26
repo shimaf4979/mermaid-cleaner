@@ -24,16 +24,26 @@ function markdownCopy(box){
   if(el.matches('code')&&el.parentElement?.matches('pre'))el=el.parentElement;
   const svg=el.matches('svg')?el:el.querySelector('svg');
   if(!source&&!svg)continue;
-  const out=source?{result:wrap(source),partial:0,estimated:0}:clean(svg.outerHTML,'convert');
+  if(mode==='remove'){el.remove();diagrams.push(null);continue}
+  let out=source?{result:wrap(source),partial:0,estimated:0}:clean(svg.outerHTML,'convert');
+  if(!source&&svg&&out.partial){
+   const svgText=svg.cloneNode(true);
+   svgText.querySelectorAll('style,defs,script,title,desc').forEach(n=>n.remove());
+   const inferred=reconstruct(svgText.textContent);
+   if(inferred)out={result:wrap(inferred),estimated:1,partial:0};
+  }
   if(!out.result||out.result.startsWith('<svg'))continue;
   const marker=document.createElement('p');marker.textContent=prefix+diagrams.length+'Z';
   diagrams.push(out);el.replaceWith(marker);
  }
  box.querySelectorAll('style').forEach(el=>el.remove());
- const text=fromHTML(box.innerHTML);
- const converted=clean(text,'convert');
+ const td=new TurndownService({headingStyle:'atx',codeBlockStyle:'fenced'});
+ td.use(turndownPluginGfm.gfm);
+ const text=td.turndown(box);
+ const converted=clean(text,mode);
  if(!diagrams.length&&!converted.hits)return;
  for(const [i,out] of diagrams.entries()){
+  if(!out)continue;
   const marker=prefix+i+'Z';if(!converted.result.includes(marker))return;
   converted.result=converted.result.replace(marker,()=>out.result);
   converted.partial+=out.partial;converted.estimated+=out.estimated;
@@ -42,12 +52,12 @@ function markdownCopy(box){
 }
 function notifyCopy(x){
  const el=document.createElement('div');el.setAttribute('role','status');
- el.textContent=x.partial?'Mermaid の復元は一部のみです':x.estimated?'Mermaid に変換しました（接続を推定）':'Mermaid をコピーしました';
+ el.textContent=mode==='remove'?'図を除いてコピーしました':x.partial?'元コードを取得できない図が'+x.partial+'件あります':x.estimated?'Mermaid に変換しました（接続を推定）':'Mermaid '+(x.result.match(/^`{3}mermaid/gmi)||[]).length+'図をコピーしました';
  el.style.cssText='position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:#123d38;color:white;z-index:2147483647;border-radius:10px;padding:10px 16px;font:14px system-ui;pointer-events:none';
  document.body.append(el);setTimeout(()=>el.remove(),1750);
 }
 function selectionCopy(e){
- if(!enabled||!chrome.runtime?.id||!e.isTrusted||!e.clipboardData||document.activeElement?.matches('textarea,input,[contenteditable=true]'))return;
+ if(mode==='off'||!chrome.runtime?.id||!e.isTrusted||!e.clipboardData||document.activeElement?.matches('textarea,input,[contenteditable=true]'))return;
  const sel=getSelection();if(!sel?.rangeCount||sel.isCollapsed)return;
  const box=document.createElement('div');box.append(sel.getRangeAt(0).cloneContents());
  const result=markdownCopy(box);if(!result?.result)return;
@@ -65,42 +75,165 @@ function answerFor(btn){
  for(const node of content.length?content:[answer])if(!node.parentElement?.closest('.markdown'))box.append(node.cloneNode(true));
  return box;
 }
-let active,enabled=false;
-chrome.storage.onChanged.addListener((changes,area)=>{
- if(area==='local'&&changes.enabled){enabled=changes.enabled.newValue!==false;active=null}
-});
-chrome.storage.local.get({enabled:true}).then(x=>{enabled=x.enabled});
+let active,mode='off';
+function apply(s){
+ mode=s.mode||(s.enabled===false?'off':'convert');
+ active=null;job=null;
+}
+function refreshMode(){chrome.storage.local.get(['mode','enabled']).then(apply)}
+refreshMode();
+chrome.storage.onChanged.addListener(refreshMode);
+
+const preview='[class~="group/mermaid-preview"]';
+const menuButton='button[aria-label="図のオプション"],button[aria-label="Diagram options" i]';
+const loading='[aria-label="Mermaid 図を読み込み中"],[aria-label*="loading mermaid" i]';
+function answerRoot(btn){
+ const controls=btn.closest('.turn-action-controls');
+ if(controls)return controls.parentElement;
+ const turn=btn.closest('article,[data-turn="assistant"],[data-testid^="conversation-turn-"]');
+ if(turn)return turn;
+ for(let el=btn.parentElement;el&&el!==document.body&&!el.matches('main');el=el.parentElement){
+  if(el.querySelectorAll('button[aria-label="コピーする"],button[aria-label="Copy" i]').length>1)break;
+  if(el.querySelector([preview,menuButton,loading].join(',')))return el;
+ }
+}
+function until(find,ms){
+ const value=find();if(value)return Promise.resolve(value);
+ return new Promise(resolve=>{
+  const finish=x=>{clearTimeout(timer);observer.disconnect();resolve(x)};
+  const observer=new MutationObserver(()=>{const x=find();if(x)finish(x)});
+  const timer=setTimeout(()=>finish(null),ms);
+  observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-expanded','role']});
+ });
+}
+function widgets(root){
+ return [...new Set([...root.querySelectorAll([preview,menuButton,loading].join(','))].map(el=>
+  el.closest('[class~="group/app-widget"]')?.parentElement||el.closest(preview)?.parentElement||el.parentElement))];
+}
+async function reveal(host,restore){
+ let button=host.querySelector(menuButton);
+ if(!button){
+  host.scrollIntoView({block:'center',behavior:'instant'});
+  button=await until(()=>host.querySelector(menuButton),2200);
+ }
+ if(!button)return false;
+ const sourceItem=()=>[...document.querySelectorAll('[role=menuitem]')].find(el=>
+  /^(ソースコードを表示|Show source(?: code)?|View source(?: code)?|Show code)$/i.test(el.textContent.trim())&&el.getClientRects().length);
+ if(button.getAttribute('aria-haspopup')==='menu'){
+  button.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'mouse',button:0,bubbles:true,cancelable:true,isPrimary:true}));
+  button.dispatchEvent(new PointerEvent('pointerup',{pointerType:'mouse',button:0,bubbles:true,isPrimary:true}));
+ }
+ let item=await until(sourceItem,100);
+ if(!item&&button.getAttribute('aria-expanded')!=='true')button.click();
+ item=item||await until(sourceItem,550);
+ if(!item){
+  if(button.getAttribute('aria-expanded')==='true')document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  return false;
+ }
+ item.click();
+ const code=await until(()=>[...host.querySelectorAll('code')].find(c=>c.textContent.trim()),1000);
+ if(!code)return false;
+ restore.push(host);
+ return true;
+}
+let job, replay;
+async function copySource(btn,root,hosts,token){
+ const restore=[],positions=[];
+ for(let el=root.parentElement;el;el=el.parentElement)if(el.scrollTop)positions.push([el,el.scrollTop]);
+ const status=document.createElement('div');status.role='status';
+ status.style.cssText='position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:#123d38;color:white;z-index:2147483647;border-radius:10px;padding:10px 16px;font:14px system-ui;pointer-events:none';
+ document.body.append(status);
+ try{
+  for(const host of hosts){
+   if(job!==token||!root.isConnected)return;
+   status.textContent='Mermaid の元コードを取得中 '+restore.length+' / '+hosts.length;
+   try{await reveal(host,restore)}catch{}
+  }
+  if(job!==token||!btn.isConnected)return;
+  // With the source panels open, ChatGPT serializes its original Markdown, including tables.
+  active={time:performance.now(),expected:hosts.length};
+  document.dispatchEvent(new Event('mc-ready-v1'));
+  replay=btn;
+  btn.click();
+  replay=null;
+  await new Promise(resolve=>setTimeout(resolve,150));
+ }finally{
+  replay=null;status.remove();
+  for(const host of restore.reverse()){
+   const back=[...host.querySelectorAll('button')].find(b=>/^(プレビュー|Preview)$/i.test(b.getAttribute('aria-label')||b.textContent.trim()));
+   back?.click();
+  }
+  for(const [el,top] of positions)el.scrollTop=top;
+  if(job===token)job=null;
+ }
+}
 window.addEventListener('click',e=>{
- active=null;
- if(!enabled||!chrome.runtime?.id)return;
- const btn=e.target.closest?.('button,[role="button"]');
+ if(!e.isTrusted||replay)return;
+ active=null;job=null;
+ if(mode==='off'||!chrome.runtime?.id)return;
+ const btn=e.composedPath().find(x=>x.matches?.('button,[role="button"]'));
  if(!btn||!e.isTrusted||btn.closest('pre'))return;
- const label=['data-testid','aria-label','title'].map(k=>btn.getAttribute(k)||'').join(' ');
- if(!/copy|コピー/i.test(label)||/copy.code|コードをコピー|copy.link|リンクをコピー/i.test(label))return;
+ const label=['data-testid','aria-label','title','data-state','data-action'].map(k=>btn.getAttribute(k)||'').join(' ')+' '+(btn.textContent||'').slice(0,40);
+ if(/copy.code|コードをコピー|copy.link|リンクをコピー/i.test(label))return;
+ if(!/copy|コピー/i.test(label)&&!btn.closest('article,[data-turn],[data-testid^=conversation-turn]'))return;
+
+ if(/copy-turn-action-button|コピーする|\bCopy\b/i.test(label)&&!btn.closest('[data-message-author-role="user"],[data-turn="user"]')){
+  const root=answerRoot(btn);
+  const hosts=root&&widgets(root);
+  if(hosts?.length){
+   if(mode==='convert'){
+    e.preventDefault();e.stopImmediatePropagation();
+    job={};copySource(btn,root,hosts,job);
+   }else{
+    active={time:performance.now()};document.dispatchEvent(new Event('mc-ready-v1'));
+   }
+   return;
+  }
+ }
  const box=answerFor(btn);
+ if(box&&/copy-turn-action-button|コピーする|\bCopy\b/i.test(label)&&!btn.closest('[data-message-author-role="user"],[data-turn="user"]')&&box.querySelector('svg')&&box.querySelector(diagramSelector)&&!box.querySelector('[data-mermaid-source]')){
+  let out;
+  try{out=markdownCopy(box.cloneNode(true))}catch{}
+  if(out&&typeof out.result==='string'){
+   e.preventDefault();e.stopImmediatePropagation();
+   navigator.clipboard.writeText(out.result).then(()=>notifyCopy(out),()=>{
+    const tmp=document.createElement('textarea');tmp.value=out.result;document.body.append(tmp);tmp.select();
+    const done=document.execCommand('copy');tmp.remove();if(done)notifyCopy(out);
+   });
+   return;
+  }
+ }
  active={box,time:performance.now()};
  document.dispatchEvent(new Event('mc-ready-v1'));
 },true);
-// Request and response are synchronous. No clipboard read permission is used.
-document.addEventListener('mc-outgoing-v1',e=>{
- if(!enabled||!active||performance.now()-active.time>1800||typeof e.detail!=='string')return;
- const text=e.detail;
- const box=active.box;active=null;
- if(/^(?:`{3,}|~{3,})mermaid\b/im.test(text)&&!selector.test(text))return;
- let result;
- const candidate=clean(text,'convert');if(candidate.hits)result=candidate;
- const source=box&&markdownCopy(box);
- if(source){
-  const originalBlocks=text.split(/\r?\n/);
-  const blocks=source.result.match(/```mermaid\n[\s\S]*?\n```/g)||[];
-  const indexes=originalBlocks.flatMap((line,i)=>selector.test(line)&&line.includes('{')?[i]:[]);
-  if(blocks.length&&indexes.length===blocks.length&&!source.partial&&indexes.every(i=>/^(?:\\)?#(?:chatgpt-mermaid|mermaid-)/i.test(originalBlocks[i])&&originalBlocks[i].includes('}'))){
-   indexes.forEach((at,i)=>{originalBlocks[at]=blocks[i]});
-   const replaced=originalBlocks.join('\n');
-   if(!selector.test(replaced))result={...source,result:replaced};
-  }else if(!result||!result.hits||result.partial>source.partial||result.estimated>source.estimated)result=source;
+function convertedCopy(text){
+ if(mode==='off'||!chrome.runtime?.id)return;
+ const candidate=clean(text,mode);
+ if(candidate.hits&&(!candidate.partial||mode==='remove'))return candidate;
+ if(active&&performance.now()-active.time<3500&&active.box){
+  try{
+   const source=markdownCopy(active.box);
+   if(source&&(!candidate.hits||source.partial<candidate.partial))return source;
+  }catch{}
  }
- if(!result?.result||result.result===text)return;
+ if(candidate.hits)return candidate;
+}
+document.addEventListener('mc-outgoing-v1',e=>{
+ if(typeof e.detail!=='string')return;
+ const expected=active?.expected;
+ const result=convertedCopy(e.detail);active=null;
+ if(expected&&result){
+  const count=(result.result.match(/^`{3}mermaid/gmi)||[]).length;
+  result.partial=Math.max(result.partial,expected-count);
+  if(result.result===e.detail)notifyCopy(result);
+ }
+ if(!result||result.result===e.detail)return;
  document.dispatchEvent(new CustomEvent('mc-result-v1',{detail:result.result}));
  notifyCopy(result);
 });
+window.addEventListener('copy',e=>{
+ if(!e.isTrusted||!e.clipboardData||mode==='off')return;
+ const text=e.clipboardData.getData('text/plain');if(!text)return;
+ const x=convertedCopy(text);if(!x||x.result===text)return;
+ e.clipboardData.clearData();e.clipboardData.setData('text/plain',x.result);e.preventDefault();notifyCopy(x);
+},false);

@@ -1,21 +1,14 @@
-const pref=chrome.storage.local;
-async function display(enabled){
+async function display(){
+ const s=await chrome.storage.local.get(['mode','enabled']);
+ const mode=s.mode||(s.enabled===false?'off':'convert');
  const paths={};
- for(const n of [16,24,32,48,64,128])paths[n]='/icons/'+(enabled?'on':'off')+n+'.png';
+ for(const n of [16,24,32,48,64,128])paths[n]='/icons/'+(mode==='convert'?'on':mode)+n+'.png';
  await Promise.all([
   chrome.action.setIcon({path:paths}),
-  chrome.action.setTitle({title:'Mermaid Copy｜'+(enabled?'オン（クリックでオフ）':'オフ（クリックでオン）')})
+  chrome.action.setTitle({title:'Mermaid Copy｜'+({convert:'Mermaidに変換',remove:'図ごと削除',off:'オフ'})[mode]})
  ]);
 }
-async function syncState(toggle=false){
- const {enabled=true}=await pref.get('enabled');
- const value=toggle?!enabled:enabled;
- if(toggle)await pref.set({enabled:value});
- await display(value);
-}
-let queue=Promise.resolve();
-function update(toggle){queue=queue.catch(console.error).then(()=>syncState(toggle));return queue}
-chrome.action.onClicked.addListener(()=>update(true));
-chrome.runtime.onInstalled.addListener(()=>update(false));
-chrome.runtime.onStartup.addListener(()=>update(false));
-update(false);
+chrome.storage.onChanged.addListener(display);
+chrome.runtime.onInstalled.addListener(display);
+chrome.runtime.onStartup.addListener(display);
+display();
