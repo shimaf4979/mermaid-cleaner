@@ -1251,7 +1251,7 @@ function notifyCopy(x){
  document.body.append(el);setTimeout(()=>el.remove(),1750);
 }
 function selectionCopy(e){
- if(!e.isTrusted||!e.clipboardData||document.activeElement?.matches('textarea,input,[contenteditable=true]'))return;
+ if(!enabled||!chrome.runtime?.id||!e.isTrusted||!e.clipboardData||document.activeElement?.matches('textarea,input,[contenteditable=true]'))return;
  const sel=getSelection();if(!sel?.rangeCount||sel.isCollapsed)return;
  const box=document.createElement('div');box.append(sel.getRangeAt(0).cloneContents());
  const result=markdownCopy(box);if(!result?.result)return;
@@ -1269,19 +1269,25 @@ function answerFor(btn){
  for(const node of content.length?content:[answer])if(!node.parentElement?.closest('.markdown'))box.append(node.cloneNode(true));
  return box;
 }
-let active;
+let active,enabled=false;
+chrome.storage.onChanged.addListener((changes,area)=>{
+ if(area==='local'&&changes.enabled){enabled=changes.enabled.newValue!==false;active=null}
+});
+chrome.storage.local.get({enabled:true}).then(x=>{enabled=x.enabled});
 window.addEventListener('click',e=>{
  active=null;
+ if(!enabled||!chrome.runtime?.id)return;
  const btn=e.target.closest?.('button,[role="button"]');
  if(!btn||!e.isTrusted||btn.closest('pre'))return;
  const label=['data-testid','aria-label','title'].map(k=>btn.getAttribute(k)||'').join(' ');
  if(!/copy|コピー/i.test(label)||/copy.code|コードをコピー|copy.link|リンクをコピー/i.test(label))return;
  const box=answerFor(btn);
  active={box,time:performance.now()};
+ document.dispatchEvent(new Event('mc-ready-v1'));
 },true);
 // Request and response are synchronous. No clipboard read permission is used.
 document.addEventListener('mc-outgoing-v1',e=>{
- if(!active||performance.now()-active.time>1800||typeof e.detail!=='string')return;
+ if(!enabled||!active||performance.now()-active.time>1800||typeof e.detail!=='string')return;
  const text=e.detail;
  const box=active.box;active=null;
  if(/^(?:`{3,}|~{3,})mermaid\b/im.test(text)&&!selector.test(text))return;

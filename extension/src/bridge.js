@@ -3,13 +3,7 @@
  const api=navigator.clipboard;
  if(!api)return;
  let until=0;
- window.addEventListener('click',e=>{
-  until=0;
-  const btn=e.target.closest?.('button,[role="button"]');
-  if(!e.isTrusted||!btn||btn.closest('pre'))return;
-  const label=['data-testid','aria-label','title'].map(k=>btn.getAttribute(k)||'').join(' ');
-  if(/copy|コピー/i.test(label)&&!/copy.code|コードをコピー|copy.link|リンクをコピー/i.test(label))until=performance.now()+1800;
- },true);
+ document.addEventListener('mc-ready-v1',()=>{until=performance.now()+1800});
  function convert(text){
   if(!until||performance.now()>until||typeof text!=='string')return text;
   until=0;
