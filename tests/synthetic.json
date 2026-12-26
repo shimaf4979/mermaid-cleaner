@@ -1,0 +1,130 @@
+[
+  [
+    [
+      "分岐・図書館",
+      "flowchart TD\nA[貸出受付] --> B{予約あり？}\nB -->|はい| C[取り置き]\nB -->|いいえ| D[貸し出す]"
+    ],
+    [
+      "合流・配送",
+      "graph LR\nA[東倉庫] --> C[集荷]\nB[西倉庫] --> C\nC --> D[配送]"
+    ],
+    [
+      "循環・校正",
+      "flowchart RL\nA[執筆] --> B[校正]\nB -.-> A\nB --> C[公開]"
+    ],
+    [
+      "入れ子・録音",
+      "flowchart TB\nsubgraph Studio[スタジオ]\nA[マイク] --> B[録音機]\nend\nB --> C[保存]"
+    ],
+    [
+      "往復・座席予約",
+      "sequenceDiagram\n利用者->>窓口: 空席照会\n窓口-->>利用者: 3席"
+    ],
+    [
+      "条件・返却",
+      "sequenceDiagram\nparticipant A as 受付\nparticipant B as 倉庫\nA->>B: 在庫照会\nalt 在庫あり\nB-->>A: 出庫\nelse 在庫なし\nB-->>A: 入荷待ち\nend"
+    ],
+    [
+      "クラス・書架",
+      "classDiagram\nShelf \"1\" o-- \"*\" Book\nBook : +String title"
+    ],
+    [
+      "状態・信号",
+      "stateDiagram-v2\n[*] --> Red\nRed --> Green\nGreen --> Yellow\nYellow --> Red"
+    ],
+    [
+      "ER・著者",
+      "erDiagram\nAUTHOR ||--o{ BOOK : writes"
+    ],
+    [
+      "円グラフ・飲料",
+      "pie title 注文数\n\"コーヒー\" : 42\n\"紅茶\" : 31\n\"水\" : 27"
+    ],
+    [
+      "日程・展示会",
+      "gantt\ntitle 展示会\ndateFormat YYYY-MM-DD\nsection 制作\n設営 :a, 2026-05-01, 2d\n展示 :after a, 3d"
+    ],
+    [
+      "旅程・美術館",
+      "journey\ntitle 美術館\nsection 入館\nチケット購入: 4: Guest\n作品鑑賞: 5: Guest"
+    ],
+    [
+      "年表・開館",
+      "timeline\ntitle 開館まで\n2024 : 企画\n2025 : 工事\n2026 : 開館"
+    ],
+    [
+      "マインドマップ・季節",
+      "mindmap\n  root((季節))\n    春\n      桜\n    秋\n      紅葉"
+    ],
+    [
+      "Git・試作",
+      "gitGraph\n  commit\n  branch trial\n  checkout trial\n  commit\n  checkout main\n  merge trial"
+    ],
+    [
+      "棒グラフ・来客",
+      "xychart-beta\n  title \"来客数\"\n  x-axis [Mon, Tue, Wed]\n  y-axis 0 --> 50\n  bar [12, 36, 21]"
+    ],
+    [
+      "象限・優先度",
+      "quadrantChart\n  title Priorities\n  x-axis Low --> High\n  y-axis Slow --> Fast\n  Project A: [0.3, 0.8]\n  Project B: [0.9, 0.2]"
+    ],
+    [
+      "サンキー・電力",
+      "sankey-beta\n\nSolar,Grid,35\nWind,Grid,65\nGrid,City,100"
+    ],
+    [
+      "ブロック・配線",
+      "block-beta\n  columns 2\n  A[\"Sensor\"] B[\"Display\"]"
+    ],
+    [
+      "パケット・通信",
+      "packet-beta\n  0-7: \"Type\"\n  8-31: \"Payload\""
+    ],
+    [
+      "数式を含むラベル",
+      "flowchart BT\nA[\"x & y\"] --> B[\"x + y (合計)\"]"
+    ],
+    [
+      "並行処理・準備",
+      "sequenceDiagram\npar 朝食\nA->>B: パン\nand 飲み物\nA->>C: 紅茶\nend"
+    ],
+    [
+      "ループ・点検",
+      "sequenceDiagram\nloop 3回\nA->>B: 状態確認\nB-->>A: 正常\nend"
+    ],
+    [
+      "注釈・自分への通信",
+      "sequenceDiagram\nNote over A,B: 準備\nA->>A: 編集\nA->>B: 完了"
+    ],
+    [
+      "絵文字・交通",
+      "flowchart LR\nA[\"🚲 自転車\"] <--> B[\"🚃 駅\"]"
+    ],
+    [
+      "設定付き・朝市",
+      "---\ntitle: 朝市\n---\nflowchart LR\nA[仕入れ] --> B[販売]"
+    ],
+    [
+      "コメント付き・動物",
+      "%% 観察記録\nflowchart TD\nA[鳥] --> B[巣]"
+    ]
+  ],
+  [
+    "注文 → 決済 → 発送",
+    "北 ← 中央 → 南",
+    "駅 ↔ 空港",
+    "音声 --- 映像",
+    "受付 → 窓口\n受付 → 案内",
+    "窓口 → 利用者：発券\n利用者 → 窓口：受取",
+    "A ->> B: ping\nB -->> A: pong",
+    "水 ⇒ 蒸気 ⟶ 雲",
+    "朝食 → 昼食\n昼食 → 夕食\n夕食 → 朝食",
+    "種 → 芽\n種 → 根\n芽 → 葉\n根 → 葉",
+    "倉庫 ⇄ 店舗",
+    "東 ⟵ 西",
+    "駅① → 駅② → 駅③",
+    "A -->|OK| B",
+    "配送先 → 192.0.2.1:8080",
+    "読者 ← 書店：入荷連絡"
+  ]
+]
